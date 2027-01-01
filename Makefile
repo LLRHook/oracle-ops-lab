@@ -8,7 +8,13 @@ ANSIBLE   := cd ansible && ../.venv/bin/ansible-playbook
 PROM_IMG  := prom/prometheus:v3.15.1
 DISKS     := ol-oradata:20GiB ol-redo:4GiB ol-fra:20GiB
 
-.PHONY: help bootstrap vm deploy backup drill patch test lint stop start destroy ssh evidence status
+ifeq ($(OS),Windows_NT)
+PYTHON ?= $(or $(wildcard .venv/Scripts/python.exe),python)
+else
+PYTHON ?= $(or $(wildcard .venv/bin/python),python3)
+endif
+
+.PHONY: help bootstrap vm deploy backup drill patch check-monitoring test lint stop start destroy ssh evidence status
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -37,6 +43,9 @@ drill: ## Restore drill: RESTORE VALIDATE + destructive lost-datafile recovery w
 
 patch: ## Patch the OS with pre/post checks; reboots only if needed (SECURITY=1 for security-only)
 	$(ANSIBLE) playbooks/patch.yml -e "patch_security_only=$(if $(SECURITY),true,false)"
+
+check-monitoring: ## Offline monitoring checks (Python and PyYAML only)
+	$(PYTHON) -B scripts/check_monitoring.py
 
 test: ## promtool check + unit tests for alert rules, then live assertions against the VM
 	docker run --rm -v "$(CURDIR)/monitoring/prometheus:/work:ro" -w /work --entrypoint promtool $(PROM_IMG) check rules alerts.yml

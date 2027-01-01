@@ -39,6 +39,49 @@ tests:
               description: "The metrics exporter cannot connect to the database (oracledb_up == 0 or the series is missing)."
               runbook: docs/runbooks/instance-wont-start-hugepages.md
 
+  # A closed PDB and NOARCHIVELOG mode both persist for five minutes, then recover.
+  - interval: 1m
+    input_series:
+      - series: 'oracledb_ops_pdb_open{instance="oradb1",job="oracle",database="default",pdb="TESTPDB"}'
+        values: "0x5 1"
+      - series: 'oracledb_ops_db_archivelog{instance="oradb1",job="oracle",database="default"}'
+        values: "0x5 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PdbNotOpen
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PdbNotOpen
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: oradb1
+              job: oracle
+              database: default
+              pdb: TESTPDB
+            exp_annotations:
+              summary: "PDB TESTPDB is not open READ WRITE"
+              runbook: docs/runbooks/restore-lost-datafile.md
+      - eval_time: 6m
+        alertname: PdbNotOpen
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: NotInArchivelogMode
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: NotInArchivelogMode
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: oradb1
+              job: oracle
+              database: default
+            exp_annotations:
+              summary: "Database on oradb1 is in NOARCHIVELOG mode: point-in-time recovery impossible"
+      - eval_time: 6m
+        alertname: NotInArchivelogMode
+        exp_alerts: []
+
   # --- BackupTooOld -------------------------------------------------------------
   # Last success at t=0 (epoch 0 relative to the test clock). At 25h no alert; at 27h it fires.
   # Samples every minute: Prometheus only looks back 5 min for a sample, so hourly samples
@@ -79,6 +122,31 @@ tests:
         alertname: BackupTooOld
         exp_alerts: []
 
+  # Strictly older than 3h at minute 181. A new success at minute 192 clears it.
+  - interval: 1m
+    input_series:
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="FREE",instance="oradb1",job="node"}'
+        values: "0x191 11520"
+    alert_rule_test:
+      - eval_time: 190m
+        alertname: ArchivelogBackupTooOld
+        exp_alerts: []
+      - eval_time: 191m
+        alertname: ArchivelogBackupTooOld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              level: archivelog
+              sid: FREE
+              instance: oradb1
+              job: node
+            exp_annotations:
+              summary: "Archived redo of FREE not backed up for >3h (RPO at risk)"
+              runbook: docs/runbooks/backup-failed-or-too-old.md
+      - eval_time: 192m
+        alertname: ArchivelogBackupTooOld
+        exp_alerts: []
+
   # --- BackupFailed / BackupMetricMissing ------------------------------------------
   - interval: 1m
     input_series:
@@ -103,6 +171,9 @@ tests:
   - interval: 5m
     input_series: []
     alert_rule_test:
+      - eval_time: 29m
+        alertname: BackupMetricMissing
+        exp_alerts: []
       - eval_time: 35m
         alertname: BackupMetricMissing
         exp_alerts:
@@ -131,6 +202,9 @@ tests:
             exp_annotations:
               summary: "FRA /u04/fra/FREE at 86% net of reclaimable"
               runbook: docs/runbooks/fra-full.md
+      - eval_time: 16m
+        alertname: FRAFull
+        exp_alerts: []
       - eval_time: 17m
         alertname: FRAFull
         exp_alerts:
@@ -152,6 +226,9 @@ tests:
       - series: 'oracledb_ops_tablespace_used_percent{pdb="FREEPDB1",tablespace="UNDOTBS1",instance="oradb1:9161"}'
         values: "99x20"
     alert_rule_test:
+      - eval_time: 14m
+        alertname: TablespaceAlmostFull
+        exp_alerts: []
       - eval_time: 16m
         alertname: TablespaceAlmostFull
         exp_alerts:
@@ -163,6 +240,29 @@ tests:
             exp_annotations:
               summary: "Tablespace FREEPDB1/USERS at 90% of max size"
               runbook: docs/runbooks/tablespace-almost-full.md
+
+  # The kernel pool disappears, stays missing for ten minutes, then returns.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_HugePages_Total{instance="oradb1",job="node"}'
+        values: "784 0x10 784"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HugePagesPoolMissing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HugePagesPoolMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: oradb1
+              job: node
+            exp_annotations:
+              summary: "No huge pages reserved on oradb1 (vm.nr_hugepages lost?)"
+              runbook: docs/runbooks/instance-wont-start-hugepages.md
+      - eval_time: 12m
+        alertname: HugePagesPoolMissing
+        exp_alerts: []
 
   # --- HugePagesNotInUse -----------------------------------------------------------
   # Pool of 784 x 2 MiB reserved; SGA 1.5 GiB. Case 1: 0 pages used -> fires. Case 2: 770 used -> quiet.

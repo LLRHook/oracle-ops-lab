@@ -10,12 +10,16 @@ jobs:
     name: yamllint + ansible-lint (production profile)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.10.2"
       - name: Install pinned tooling
         run: uv sync --frozen
+      - name: Check monitoring fixtures
+        run: |
+          .venv/bin/python -B scripts/check_monitoring.py
+          .venv/bin/python -B -m unittest discover -s tests -v
       - name: Install pinned collections
         run: cd ansible && ../.venv/bin/ansible-galaxy collection install -r requirements.yml -p collections
       - name: Create a placeholder secrets file (never committed; needed to parse site.yml)
@@ -42,7 +46,7 @@ jobs:
         docker run --rm -v ${{ github.workspace }}/monitoring/prometheus:/work:ro -w /work
         --entrypoint promtool prom/prometheus:v3.15.1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - name: Check rules
         run: $PROMTOOL check rules alerts.yml
       - name: Unit tests

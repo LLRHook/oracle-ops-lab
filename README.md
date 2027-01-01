@@ -67,6 +67,25 @@ flowchart LR
 | Patching | pre-checks (space, DB health, backup freshness), `dnf`, reboot only when `needs-restarting` says so, orderly DB stop/start, post-checks; `serial` for fleets |
 | Runbooks | `docs/runbooks/`: six runbooks covering the alerts (all but `NotInArchivelogMode`) and the patching operation |
 
+## Check monitoring offline
+
+Run `make check-monitoring` from the checkout before starting the lab.
+It uses the existing controller environment or your local Python 3.12+ with PyYAML
+(already in `uv.lock`). With those installed, the direct command is
+`python -B scripts/check_monitoring.py`. No bootstrap, secrets or network access are needed.
+
+The check compares the two static scrape jobs with the inventory's exporter ports and
+checks that both use the same host and `instance`. An `instance` mismatch silently breaks the
+`HugePagesNotInUse` join even when both exporters are healthy. It also checks the rule
+file paths, bare `oracledb_ops_*` names against the custom metrics template, runbook
+links, and firing and quiet expectations for each alert. A failure exits with status 1
+and names the affected job, alert or input.
+
+This check assumes the lab's single-node configuration. It reads the template as TOML
+without running SQL or rendering Jinja. It counts test expectations without evaluating
+PromQL. The existing promtool tests in CI evaluate the rules. **`make test` also contacts
+the VM.** To test the offline checker itself, run `python -B -m unittest discover -s tests`.
+
 ## Quickstart
 
 Requirements: macOS on Apple Silicon, Homebrew, Docker (for promtool only), `uv`.
@@ -122,7 +141,7 @@ docs/EVIDENCE.md              trimmed real output from the runs (dates, versions
 docs/runbooks/                instance won't start (huge pages), FRA full, backup failed/too old,
                               restore lost datafile, patching, tablespace almost full
 docs/drills/                  generated restore-drill reports
-scripts/                      gen-secrets.sh, collect-evidence.sh
+scripts/                      check_monitoring.py, gen-secrets.sh, collect-evidence.sh
 .github/workflows/ci.yml      lint + promtool unit tests (no VM in CI)
 ```
 
