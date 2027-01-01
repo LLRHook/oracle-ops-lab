@@ -90,6 +90,9 @@ tests:
     input_series:
       - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level0",sid="FREE",instance="oradb1:9100"}'
         values: "0x1700"
+      # A fresh level 1 on a second instance with the same SID must not mask this host.
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level1",sid="FREE",instance="oradb2:9100"}'
+        values: "0+60x1700"
       - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="FREE",instance="oradb1:9100"}'
         values: "0+60x1700"
     alert_rule_test:
@@ -102,6 +105,7 @@ tests:
           - exp_labels:
               severity: critical
               sid: FREE
+              instance: oradb1:9100
             exp_annotations:
               summary: "No successful level 0/1 RMAN backup of FREE in >26h"
               runbook: docs/runbooks/backup-failed-or-too-old.md
@@ -175,6 +179,139 @@ tests:
         alertname: BackupMetricMissing
         exp_alerts: []
       - eval_time: 35m
+        alertname: BackupMetricMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Backup freshness metric missing (textfile collector or wrapper broken)"
+              runbook: docs/runbooks/backup-failed-or-too-old.md
+
+  # The final sample for each lost family is at 4m. Prometheus marks it stale at 5m.
+  # Both hosts have the same SID. The second SID shares the first host.
+  - name: Partial loss and recovery
+    interval: 1m
+    input_series:
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level0",sid="FREE",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level1",sid="FREE",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="FREE",instance="oradb1",job="node"}'
+        values: "0+60x4 stale _x180 11160+60x1384"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="FREE",instance="oradb2",job="node"}'
+        values: "0+60x1570"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level1",sid="FREE",instance="oradb2",job="node"}'
+        values: "0+60x4 stale _x1560 93960+60x4"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="LAB",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level1",sid="LAB",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 3h4m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 3h4m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 3h5m
+        alertname: ArchivelogMetricMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              sid: FREE
+              instance: oradb1
+              job: node
+            exp_annotations:
+              summary: "No archived redo timestamp for FREE on oradb1 for 3h"
+              runbook: docs/runbooks/backup-failed-or-too-old.md
+      - eval_time: 3h5m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 3h5m
+        alertname: BackupMetricMissing
+        exp_alerts: []
+      - eval_time: 3h5m
+        alertname: ArchivelogBackupTooOld
+        exp_alerts: []
+      - eval_time: 3h6m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 3h6m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 26h4m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 26h4m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 26h5m
+        alertname: DataBackupMetricMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              sid: FREE
+              instance: oradb2
+              job: node
+            exp_annotations:
+              summary: "No level 0/1 timestamp for FREE on oradb2 for 26h"
+              runbook: docs/runbooks/backup-failed-or-too-old.md
+      - eval_time: 26h5m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 26h5m
+        alertname: BackupMetricMissing
+        exp_alerts: []
+      - eval_time: 26h5m
+        alertname: BackupTooOld
+        exp_alerts: []
+      - eval_time: 26h6m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 26h6m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 26h6m
+        alertname: BackupTooOld
+        exp_alerts: []
+
+  # A first level 1 is a valid data timestamp, even with no level 0 series.
+  - name: First day with both families
+    interval: 1m
+    input_series:
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="level1",sid="FREE",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+      - series: 'oracle_rman_backup_last_success_timestamp_seconds{level="archivelog",sid="FREE",instance="oradb1",job="node"}'
+        values: "0+60x1570"
+    alert_rule_test:
+      - eval_time: 26h10m
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 26h10m
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+
+  # With no series anywhere only the existing global warning should fire.
+  - name: No backup telemetry
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: ArchivelogMetricMissing
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: DataBackupMetricMissing
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: BackupMetricMissing
+        exp_alerts: []
+      - eval_time: 30m
         alertname: BackupMetricMissing
         exp_alerts:
           - exp_labels:

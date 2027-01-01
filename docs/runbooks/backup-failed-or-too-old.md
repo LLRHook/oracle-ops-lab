@@ -1,17 +1,31 @@
 # Runbook: backup failed / backup too old
 
 **Alerts:** `BackupTooOld` (no successful level 0/1 in 26 h), `ArchivelogBackupTooOld` (>3 h),
-`BackupFailed` (last run of a level failed), `BackupMetricMissing` (no metric at all)
+`BackupFailed` (last run of a level failed), `BackupMetricMissing` (all success timestamps missing),
+`ArchivelogMetricMissing` or `DataBackupMetricMissing` (one family missing)
+
 **Severity:** critical / warning
 
-## Why freshness, not failure, is the key alert
+## Read the signal first
 
-A job that fails pages you; a job that never runs does not. `BackupTooOld` is computed from
-`oracle_rman_backup_last_success_timestamp_seconds`, which the wrapper only advances on a
-clean run. It therefore covers all of: RMAN errors, a stopped timer, a host rebuilt from an
-old template, a wrapper that cannot write the metric file, node_exporter not picking up the
-textfile directory. `BackupFailed` is the fast, specific signal; `BackupTooOld` is the one
-that is allowed to wake someone up.
+A failed run, a stopped timer and a missing success timestamp call for different checks.
+Keep the job, instance and SID together. Two hosts can both call a database FREE.
+
+- `BackupFailed` reports the last result for one level. Check the run log and the timer.
+- `BackupTooOld` compares the freshest visible level 0 or 1 with the 26 h limit.
+  `ArchivelogBackupTooOld` compares the archived redo timestamp with 3 h. Both require
+  ten more minutes above the limit. A timestamp must still be visible for this check.
+- With the other family still reporting, `ArchivelogMetricMissing` warns after 3 h
+  of missing archive timestamps. `DataBackupMetricMissing` warns after 26 h with
+  neither level 0 nor level 1 visible. Time starts at the first evaluation that sees
+  the gap. Check the exporter, its textfile and the logs for that same target.
+- `BackupMetricMissing` covers 30 minutes with no success timestamps anywhere.
+  If one target loses **both** families and another still reports, check the scrape
+  targets directly. This single-node lab has no inventory of expected SID series.
+
+A returning series clears a missing-metric warning. Check its value, last run and log
+before claiming a new backup. Only an independent restore drill tests recoverability.
+[Practice this handoff offline](../backup-replay.html) with two fictional hosts.
 
 ## Diagnose
 
