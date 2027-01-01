@@ -130,10 +130,11 @@ page aarch64 kernel will not boot under vz. The OL9 UEK kernel uses 4 KiB pages
 (`getconf PAGESIZE` = 4096) and its huge page size is 2 MiB (`Hugepagesize: 2048 kB`).
 Both are read at run time, never assumed.
 
-### uv 0.10 and the pinned Python tooling
+### uv 0.14 and the pinned Python tooling
 
 **What.** `uv` is a fast Python package/project manager. `pyproject.toml` declares
-`ansible-core==2.21.5`, `ansible-lint==26.10.1`, `yamllint==1.38.0`; `uv sync` creates
+`ansible-core==2.21.7`, `ansible-lint==26.11.1`, `yamllint==1.38.0` and `PyYAML==6.0.5`.
+`uv sync` creates
 `.venv` and `uv.lock` records every transitive version.
 
 **Why.** Ansible is a Python program and its behaviour depends on its exact version;
@@ -145,7 +146,7 @@ is user-space: nothing touches the system Python.
 heavier), a container for the controller (fine, but SSH-agent and Lima socket plumbing get
 awkward).
 
-### ansible-core 2.21.5 and the two collections
+### ansible-core 2.21.7 and the two collections
 
 **What.** Ansible pushes small Python modules over SSH to a target, runs them, and reads
 back JSON. It is agentless: the VM only needs `sshd` and Python 3. `ansible-core` is the
@@ -173,7 +174,7 @@ condition is false; `notify`/handlers run once at the end of a play if something
 to run), Salt (agent or SSH, fast at scale, smaller community), Terraform (provisions
 infrastructure, not OS configuration), shell scripts (not idempotent, no inventory model).
 
-### ansible-lint 26.10.1 (production profile) and yamllint 1.38.0
+### ansible-lint 26.11.1 (production profile) and yamllint 1.38.0
 
 **What.** `ansible-lint` checks playbooks and roles against rules ranging from "tasks must be
 named" to "commands must declare when they change something" and "variables inside a role
@@ -306,10 +307,10 @@ databases and OTLP, and its metric schema is simple SQL. Alternatives: `iamseth/
 (the community ancestor, now superseded), Grafana agents with Oracle plugins, commercial
 APM. For the lab the official one with custom SQL is the right level.
 
-### Prometheus / promtool (image `prom/prometheus:v3.15.1`, Docker)
+### Prometheus / promtool (image `prom/prometheus:v3.17.0`, Docker)
 
 **What.** Prometheus is not deployed in the lab (the sibling observability lab owns that);
-only `promtool`, its CLI, is used to `check rules` and `test rules`. Rule unit tests feed
+only `promtool`, its CLI, is used to check configuration, check rules and run rule tests. Rule unit tests feed
 synthetic series and assert which alerts fire at which time.
 
 **Why.** Alert rules are code and break silently; a test proves `BackupTooOld` fires at
@@ -694,13 +695,12 @@ file. One file for all levels keeps one coherent set of `# HELP/# TYPE` lines.
 
 #### Why backup freshness is the key alert
 
-"Job failed" alerts miss the worse cases: the timer never fired, the host was rebuilt from
-an image, the wrapper cannot write the metric, the exporter stopped reading the directory.
-`time() - last_success_timestamp > 26h` catches every one of them with one expression,
-because the only way to make it quiet is to actually produce a good backup. `BackupFailed`
-(`last_status == 0`) is the fast, specific signal that explains *why*; `BackupMetricMissing`
-(`absent(...)`) covers the plumbing. The 26 h threshold is two hours above the daily
-schedule, covering the 15-minute jitter and the run itself.
+`BackupFailed` needs a recorded failure. If the timer never fired, a previous success
+can still be visible. `BackupTooOld` checks that timestamp and allows two hours above
+the daily schedule for jitter and runtime. Missing series need separate checks. With
+one family visible, the two missing-family rules wait a full backup interval before
+warning. The global `BackupMetricMissing` covers complete loss of all success metrics.
+The [runbook](runbooks/backup-failed-or-too-old.md) describes when each rule applies.
 
 ### 3.6 `monitoring`: two exporters
 
@@ -738,8 +738,9 @@ The vendor defaults add `oracledb_up`, sessions by status/type, resource limits
 |---|---|---|
 | `DatabaseDown` | `oracledb_up == 0 or absent(oracledb_up)` for 2m | exporter cannot connect, or exporter gone |
 | `PdbNotOpen` | `oracledb_ops_pdb_open == 0` for 5m | PDB closed or failed to open |
-| `BackupTooOld` | `time() - max by(sid)(last_success{level0|level1}) > 26h` | no good level 0/1 in a day |
+| `BackupTooOld` | `time() - max by(job,instance,sid)(last_success{level0|level1}) > 26h` | no good level 0/1 in a day |
 | `ArchivelogBackupTooOld` | `... {archivelog} > 3h` | RPO at risk |
+| `ArchivelogMetricMissing` / `DataBackupMetricMissing` | one family reported without its counterpart | partial loss for 3 h / 26 h |
 | `BackupFailed` / `BackupMetricMissing` | `last_status == 0` / `absent(...)` | why / plumbing |
 | `FRAAlmostFull` / `FRAFull` | `fra_used_percent_net > 85 / > 95` | archiver will stall |
 | `TablespaceAlmostFull` | `used_percent{tablespace!~"TEMP|UNDO.*"} > 85` for 15m | out of space soon |
@@ -1028,7 +1029,7 @@ metric keeps telling the truth); the metric file is replaced atomically.
 
 ```yaml
 - alert: BackupTooOld
-  expr: (time() - max by (sid) (oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"})) > 26 * 3600
+  expr: (time() - max by (job, instance, sid) (oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"})) > 26 * 3600
   for: 10m
 ```
 
@@ -1044,14 +1045,20 @@ metric keeps telling the truth); the metric file is replaced atomically.
     - eval_time: 27h
       alertname: BackupTooOld
       exp_alerts:
-        - exp_labels: {severity: critical, sid: FREE}
+        - exp_labels: {severity: critical, sid: FREE, instance: "oradb1:9100"}
 ```
 
-`max by (sid)` drops the `level` label so a fresh level 1 satisfies the rule even when the
+Grouping by job, instance and SID keeps hosts separate even when both use FREE.
+A fresh level 1 on the same target satisfies the rule even when the
 level 0 is a week old (a second test case proves it). The samples are one minute apart
 because Prometheus only looks back five minutes for a sample; hourly samples would make the
 expression empty between them and never satisfy `for`. That detail cost one failed test
 run, which is the kind of thing unit tests are for.
+
+Run `make test-rules` without the VM to test the rules above and the partial-loss
+case in [The missing timestamp](backup-replay.html). In that case, the other family
+keeps reporting as the first disappears. The warnings appear 180 and 1,560 minutes
+after the first missing samples, then clear when those series return.
 
 ### 4.10 Patch playbook, the decision point
 
@@ -1089,6 +1096,7 @@ with no visibility from the play; doing it explicitly is both safer and logged.
 
 ```bash
 make vm && make deploy           # or: make start, if the VM exists
+make test-rules                  # promtool, no VM
 make test                        # promtool + verify.yml
 make ssh                         # shell in the VM
 sudo runuser -u oracle -- /usr/local/bin/oraops-sql "select name, open_mode from v\$pdbs"

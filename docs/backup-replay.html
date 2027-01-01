@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>The missing timestamp · Oracle Ops Lab</title>
+<style>
+:root{font:100%/1.5 system-ui,sans-serif;background:#f3f5f5;color:#192e38;--muted:#4c616b;--rule:#ced8dc;--ink:#102f3f;--blue:#105386;--ok:#155f46;--orange:#8d3b18}
+body,h1,h2,h3,p,pre{margin:0}*{box-sizing:border-box}
+header,main,footer{max-width:72rem;margin:auto;padding-inline:clamp(1rem,4.4vw,3rem)}
+header,.bar,.steps,.links{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+header{padding-block:1.2rem}
+header b{letter-spacing:-.02em;font-size:1.13rem}
+header b:before{content:"";display:inline-block;width:.77rem;height:.77rem;border:.24rem solid #bd5828;border-radius:50%;vertical-align:-.07rem;margin-right:.55rem}
+header span,.hint,.links,footer{font-size:.93rem;color:var(--muted)}
+.intro{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:1.5rem;background:#102f3f;color:white;border-radius:.95rem;padding:clamp(1.2rem,3vw,2.3rem)}
+.intro p{margin-top:.85rem;color:#dae7ed;max-width:56ch}
+h1{font-size:clamp(1.83rem,4vw,2.9rem);line-height:1.12;letter-spacing:-.045em}
+h2{font-size:1.25rem;line-height:1.32;letter-spacing:-.02em}
+h3{font-size:1rem}
+#time{font:600 1.27rem/1.4 ui-monospace,monospace;white-space:nowrap;display:block;font-variant-numeric:tabular-nums}
+#elapsed{color:#d9e8ed;font-size:.94rem}
+.moments{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.4rem;padding:1.05rem 0 1.35rem}
+button{font:inherit;font-size:.95rem;min-height:2.88rem;min-width:0;cursor:pointer;background:white;color:var(--blue);padding:.57rem .9rem;border:1px solid #9dabb2;font-weight:600;border-radius:.48rem}
+button:hover:enabled{background:#eaf4fc;border-color:var(--blue)}
+button:disabled{cursor:default;color:#56646d;background:#eef0f0;border-color:#d3dadd}
+button[aria-pressed=true],button[aria-pressed=true]:hover,button.primary:enabled,button.primary:hover:enabled{background:var(--blue);border-color:var(--blue);color:white}
+button.primary:hover:enabled{background:var(--ink)}
+:focus-visible{outline:3px solid #7f41b0;outline-offset:3px}
+.moments button{padding:.45rem .23rem;display:grid;place-items:center;font-size:.9rem;font-variant-numeric:tabular-nums}
+.moments small{font-size:.75rem;font-weight:520}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:1.35rem;align-items:start}
+.panel{padding:clamp(1rem,2.4vw,1.88rem);border-radius:.88rem;background:white;border:1px solid var(--rule)}
+.target{margin:1.05rem 0 1.15rem;padding-top:1rem;border-top:1px solid var(--rule)}
+.target .bar{margin-bottom:.58rem}
+.sub{display:grid;grid-template-columns:1fr 1fr;gap:.58rem}
+.signal{border-left:.22rem solid #2b8b6c;padding:.6rem .78rem;background:#eff8f3;border-radius:.18rem;line-height:1.35}
+.signal p{font-size:.9rem}
+.signal strong{color:var(--ok)}
+.signal.absent{background:#fff2e5;border-left-color:#c55d29}
+.absent strong,.wrong{color:var(--orange)}
+#answers{display:grid;gap:.68rem;margin:1.18rem 0}
+#answers button{text-align:left;display:grid;grid-template-columns:1.5rem minmax(0,1fr);gap:.5rem;overflow-wrap:anywhere}
+#answers button:disabled{color:var(--ink);background:white}
+#answers .chosen:disabled{border:2px solid var(--orange);background:#fff4eb}
+#answers .right:disabled{border:2px solid var(--ok);background:#f0f8f4}
+#answers small{font-size:.84rem;font-weight:600;display:block;margin-top:.25rem}
+#question{font-size:1.42rem;margin-top:.53rem;overflow-wrap:anywhere}
+.good{color:var(--ok)}
+#answer p{margin-top:.42rem}
+.steps{border-top:1px solid var(--rule);padding-top:1.05rem;margin-top:1.4rem}
+#complete{margin-top:1.35rem}
+#complete p{margin:.68rem 0 1.05rem}
+.links{justify-content:flex-start}
+#reset{margin-left:auto}
+footer{padding-block:1.3rem 2.3rem}
+#paper,[hidden]{display:none!important}
+@media(max-width:51rem){
+ .intro,.layout{grid-template-columns:minmax(0,1fr);gap:.95rem}
+ .intro>div+div{display:flex;align-items:center;gap:.3rem .95rem;flex-wrap:wrap}
+ .moments{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .moments button{font-size:.81rem}
+ .signal{padding:.5rem}
+ #question{font-size:1.2rem}
+ .target{margin:.74rem 0;padding-top:.64rem}
+}
+@media(max-width:25rem){.moments{gap:.33rem}.moments button{font-size:.78rem}.sub{gap:.38rem}.signal p{font-size:.84rem}.signal{padding:.43rem}.bar{gap:.42rem}#reset{margin-left:0}}
+@media print{
+ :root{font-size:10.5pt;line-height:1.24;background:white}
+ header{padding-block:.4rem 1rem}
+ .intro,.layout,.moments,#complete,header span,footer{display:none!important}
+ #paper{display:block!important;white-space:pre-wrap;font:inherit}
+ header,main{padding-inline:0}
+}
+</style>
+</head>
+<body>
+<header><b>Oracle Ops Lab</b><span>Offline exercise · Fictional observations</span></header>
+<main>
+<section class="intro" aria-labelledby="title">
+<div><h1 id="title">The missing timestamp</h1>
+<p>Two hosts report the same database ID. At 00:05 UTC each loses a different backup signal. Decide what the remaining evidence tells you.</p></div>
+<div><span id="time"></span><span id="elapsed"></span></div>
+</section>
+<nav id="moments" class="moments" aria-label="Checkpoints"></nav>
+<div class="layout">
+<section class="panel" aria-labelledby="state">
+<div class="bar"><h2 id="state">Reported timestamps</h2><span class="hint">SID · FREE</span></div>
+<div id="hosts"></div>
+<p class="hint">Data means level 0 or level 1. The warning waits 26 hours for missing data and 3 hours for missing archived redo. A missing timestamp alone cannot prove a failed backup.</p>
+</section>
+<section class="panel" aria-labelledby="question">
+<div class="bar hint"><span id="step"></span><span id="score"></span></div>
+<h2 id="question" tabindex="-1"></h2>
+<div id="answers"></div>
+<div id="answer" role="status"></div>
+<div class="steps">
+<button type="button" id="previous">Previous</button>
+<button type="button" id="next" class="primary">Next event</button>
+</div>
+</section>
+</div>
+<section class="panel" id="complete" hidden aria-labelledby="result">
+<h2 id="result">Shift handoff</h2>
+<p id="total"></p>
+<p>The CSVs describe when the two missing-metric warnings fired and cleared. Each lasts one minute in this exercise. The underlying observation gaps were much longer. The timestamps use a fictional UTC date.</p>
+<div class="links">
+<button type="button" id="print">Print handoff</button>
+<button type="button" id="save">Save notes</button>
+<button type="button" id="one">oradb1 CSV</button>
+<button type="button" id="two">oradb2 CSV</button>
+<button type="button" id="reset">Start again</button>
+</div>
+</section>
+<pre id="paper"></pre>
+</main>
+<footer>These one-minute samples come from the partial-loss rule test. The lab uses a separate 30-minute warning if all backup timestamps disappear. No live database is connected. Closing the tab clears your answers.</footer>
+<script id="quiz" type="application/json">{
+  "targets": [
+    {
+      "host": "oradb1",
+      "missing": "archive",
+      "alert": "ArchivelogMetricMissing",
+      "wait": 180,
+      "loss": 5,
+      "back": 186
+    },
+    {
+      "host": "oradb2",
+      "missing": "data",
+      "alert": "DataBackupMetricMissing",
+      "wait": 1560,
+      "loss": 5,
+      "back": 1566
+    }
+  ],
+  "events": [
+    {
+      "minute": 5,
+      "prompt": "What disappeared from oradb1?",
+      "choices": [
+        "All monitoring data",
+        "The archived redo backup timestamp",
+        "The data backup timestamp"
+      ],
+      "answer": 1,
+      "why": "The data backup timestamp continues to arrive for FREE. The absent archive timestamp removes that series from the age check. There is no result here about the last job’s exit status."
+    },
+    {
+      "minute": 184,
+      "prompt": "Should the missing archive warning be firing yet?",
+      "choices": [
+        "Yes, the entire collector has been silent",
+        "Yes, more than three hours have elapsed since midnight",
+        "No, the gap is one minute short"
+      ],
+      "answer": 2,
+      "why": "The clock starts at 00:05 UTC. The continuous gap on oradb1 is 179 minutes. The separate missing data warning for oradb2 has a longer wait."
+    },
+    {
+      "minute": 185,
+      "prompt": "Which warning has reached its waiting period?",
+      "choices": [
+        "ArchivelogMetricMissing on oradb1",
+        "DataBackupMetricMissing on oradb2",
+        "BackupMetricMissing across the lab"
+      ],
+      "answer": 0,
+      "why": "Three hours have passed since the archive series disappeared. The other host has the same SID. Its archive timestamp cannot substitute for oradb1’s because the rule also matches job and instance."
+    },
+    {
+      "minute": 186,
+      "prompt": "What does the returned timestamp establish?",
+      "choices": [
+        "The data files have been restored",
+        "The missing archive warning is clear on oradb1",
+        "Every database is recoverable"
+      ],
+      "answer": 1,
+      "why": "A timestamp is visible again. Check its age and the last run status separately. Successful recovery still needs independent evidence. The other host is missing a different series."
+    },
+    {
+      "minute": 1564,
+      "prompt": "Why is the data warning on oradb2 still waiting?",
+      "choices": [
+        "Only 25 hours and 59 minutes have passed",
+        "It requires a level 0 and a level 1 at once",
+        "The archive timestamp proves data freshness"
+      ],
+      "answer": 0,
+      "why": "The daily data family allows either a level 0 or a level 1. Neither timestamp has been reported for oradb2 since minute five. The missing rule allows 26 hours."
+    },
+    {
+      "minute": 1565,
+      "prompt": "Which evidence should you ask for next?",
+      "choices": [
+        "A restart of the entire database",
+        "Proof from the other host with the same SID",
+        "The data job history and exported timestamps for oradb2"
+      ],
+      "answer": 2,
+      "why": "DataBackupMetricMissing is firing on oradb2. A fresh archive signal cannot explain what happened to the data family. Compare the job history with what the collector published for that target."
+    },
+    {
+      "minute": 1566,
+      "prompt": "What can the handoff now claim?",
+      "choices": [
+        "Both missing signals have returned",
+        "Every scheduled run succeeded",
+        "A successful restore has been verified"
+      ],
+      "answer": 0,
+      "why": "Both missing-series warnings have cleared. This exercise checked that timestamps are visible. Backup contents, freshness outside the sample and recovery still require their own checks."
+    }
+  ]
+}</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {targets,events}=JSON.parse($("quiz").textContent);
+const picks=Array(events.length).fill(null);
+let current=0;
+function node(tag,value,cls){
+  const el=document.createElement(tag);if(value!=null)el.textContent=value;if(cls)el.className=cls;return el;
+}
+const stamp=m=>new Date(Date.UTC(2030,3,1,0,m)).toISOString().replace(".000Z","Z");
+const clock=m=>stamp(m).slice(11,16);
+const day=m=>1+Math.floor(m/1440);
+const age=m=>(m>=60?Math.floor(m/60)+"h ":"")+(m%60)+"m";
+function signal(title,missing){
+  const box=node("div",null,missing?"signal absent":"signal");
+  box.append(node("p",title),node("strong",missing?"Missing":"Visible"));return box;
+}
+function statusAt(row,minute){
+  if(minute>=row.back)return "Back at "+clock(row.back);
+  if(minute<row.loss)return "Both visible";
+  return "Gap · "+age(minute-row.loss);
+}
+function isDone(){return picks.every(v=>v!==null)}
+function grade(){return picks.filter((value,i)=>value===events[i].answer).length}
+function render(focus=false){
+  const e=events[current],pick=picks[current],answered=pick!=null;
+  $("time").textContent="Day "+day(e.minute)+" · "+clock(e.minute)+" UTC";
+  $("elapsed").textContent=age(e.minute)+" from start";
+  $("step").textContent="Check "+(current+1)+" of "+events.length;
+  $("score").textContent=picks.filter(v=>v!==null).length+" answered";
+  events.forEach((entry,i)=>{
+    const b=$("moments").children[i];
+    b.setAttribute("aria-pressed",String(i===current));
+    b.lastElementChild.textContent="Day "+day(entry.minute)+(picks[i]===null?"":" ✓");
+  });
+  $("hosts").replaceChildren();
+  for(const item of targets){
+    const box=node("section",null,"target"),bar=node("div",null,"bar"),row=node("div",null,"sub");
+    bar.append(node("h3",item.host),node("span",statusAt(item,e.minute),"hint"));
+    const down=e.minute>=item.loss&&e.minute<item.back;
+    row.append(signal("Data",down&&item.missing==="data"),signal("Archived redo",down&&item.missing==="archive"));
+    box.append(bar,row);$("hosts").append(box);
+  }
+  $("question").textContent=e.prompt;
+  $("answers").replaceChildren();
+  e.choices.forEach((choice,i)=>{
+    const b=node("button"),label=node("span",choice);
+    b.type="button";b.append(node("span","ABC"[i]),label);
+    b.disabled=answered;
+    if(answered&&i===e.answer){b.className="right";label.append(node("small",pick===i?"Your answer · correct":"Correct answer","good"))}
+    else if(answered&&i===pick){b.className="chosen";label.append(node("small","Your answer","wrong"))}
+    b.onclick=()=>{picks[current]=i;render();$("next").focus({preventScroll:true})};
+    $("answers").append(b);
+  });
+  $("answer").replaceChildren();
+  if(answered)$("answer").append(node("strong",pick===e.answer?"Correct":"Check the evidence",pick===e.answer?"good":"wrong"),node("p",e.why));
+  $("previous").disabled=current===0;
+  $("next").disabled=!answered;
+  $("next").textContent=isDone()?"View handoff":current===events.length-1?"Next question":"Next event";
+  $("complete").hidden=!isDone();
+  $("total").textContent=grade()+" of "+events.length+" correct. Both streams returned. The status of a real restore remains unknown.";
+  if(focus){
+    $("question").focus({preventScroll:true});
+    const start=matchMedia("(max-width:51rem)").matches?$("time"):$("moments");
+    start.scrollIntoView({block:"start"});
+  }
+}
+function download(name,content,mime){
+  const url=URL.createObjectURL(new Blob([content],{type:mime}));
+  const link=node("a");link.download=name;link.href=url;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+function exportCase(item){
+  const begin=item.loss+item.wait;
+  const rows=["alert,at,status",item.alert+","+stamp(begin)+",firing",item.alert+","+stamp(item.back)+",resolved"];
+  download(item.host+"-warning.csv",rows.join("\r\n")+"\r\n","text/csv;charset=utf-8");
+}
+function notes(){
+  const lines=["The missing timestamp · Training handoff",grade()+" of "+events.length+" correct","","Synthetic data · SID FREE · UTC"];
+  for(const item of targets){
+    lines.push("",item.host+" · "+item.alert,"Missing from "+stamp(item.loss),"Warning fired "+stamp(item.loss+item.wait),
+      "Signal returned "+stamp(item.back),"Observation gap "+age(item.back-item.loss)+" · warning "+age(item.back-item.loss-item.wait));
+  }
+  lines.push("","Both streams are visible again. A restore has not been demonstrated.","","Decisions");
+  events.forEach((e,i)=>lines.push("",clock(e.minute)+" UTC on day "+day(e.minute)+" · "+e.prompt,
+    "Your choice — "+(e.choices[picks[i]]??"Pending"),"Expected — "+e.choices[e.answer]));
+  return lines.join("\n")+"\n";
+}
+events.forEach((e,i)=>{
+  const b=node("button",clock(e.minute));b.type="button";b.append(node("small"));b.onclick=()=>{current=i;render(true)};
+  $("moments").append(b);
+});
+$("previous").onclick=()=>{if(current>0){current--;render(true)}};
+$("next").onclick=()=>{
+  if(isDone()){$("print").focus();return}
+  current=(current+1)%events.length;
+  if(current===0)current=picks.indexOf(null);
+  render(true);
+};
+$("one").onclick=()=>exportCase(targets[0]);
+$("two").onclick=()=>exportCase(targets[1]);
+$("save").onclick=()=>download("shift-handoff.txt",notes(),"text/plain;charset=utf-8");
+$("print").onclick=()=>window.print();
+window.addEventListener("beforeprint",()=>{$("paper").textContent=isDone()?notes():"Complete the seven checks to print a handoff."});
+$("reset").onclick=()=>{picks.fill(null);current=0;render(true)};
+render();
+</script>
+</body>
+</html>

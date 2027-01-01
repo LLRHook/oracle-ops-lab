@@ -26,7 +26,10 @@ groups:
       - alert: BackupTooOld
         # The key backup alert: not "did the job fail" but "how long since we last had a good copy".
         # It catches failed runs, timers that never fired, hosts restored from an old template, etc.
-        expr: (time() - max by (sid) (oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"})) > 26 * 3600
+        expr: |
+          (time() - max by (job, instance, sid) (
+            oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"}
+          )) > 26 * 3600
         for: 10m
         labels:
           severity: critical
@@ -59,6 +62,36 @@ groups:
           severity: warning
         annotations:
           summary: "Backup freshness metric missing (textfile collector or wrapper broken)"
+          runbook: docs/runbooks/backup-failed-or-too-old.md
+
+      # Neither an age check on an empty vector nor the global absence check
+      # detects loss of just one family. Allow a first scheduled run plus jitter.
+      - alert: ArchivelogMetricMissing
+        expr: |
+          group by (job, instance, sid) (
+            oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"}
+          )
+          unless on (job, instance, sid)
+            oracle_rman_backup_last_success_timestamp_seconds{level="archivelog"}
+        for: 3h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No archived redo timestamp for {{ $labels.sid }} on {{ $labels.instance }} for 3h"
+          runbook: docs/runbooks/backup-failed-or-too-old.md
+
+      - alert: DataBackupMetricMissing
+        expr: |
+          group by (job, instance, sid) (
+            oracle_rman_backup_last_success_timestamp_seconds{level="archivelog"}
+          )
+          unless on (job, instance, sid)
+            oracle_rman_backup_last_success_timestamp_seconds{level=~"level0|level1"}
+        for: 26h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No level 0/1 timestamp for {{ $labels.sid }} on {{ $labels.instance }} for 26h"
           runbook: docs/runbooks/backup-failed-or-too-old.md
 
       - alert: FRAAlmostFull
