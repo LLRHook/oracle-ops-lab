@@ -5,7 +5,8 @@ SHELL := /bin/bash
 VM        := oracle-ops-lab
 LIMA_CFG  := lima/oracle-ops-lab.yaml
 ANSIBLE   := cd ansible && ../.venv/bin/ansible-playbook
-PROM_IMG  := prom/prometheus:v3.15.1
+PROM_IMG  := prom/prometheus:v3.17.0
+PROMTOOL  := docker run --rm --network none -v "$(CURDIR)/monitoring/prometheus:/work:ro" -w /work --entrypoint promtool $(PROM_IMG)
 DISKS     := ol-oradata:20GiB ol-redo:4GiB ol-fra:20GiB
 
 ifeq ($(OS),Windows_NT)
@@ -14,7 +15,7 @@ else
 PYTHON ?= $(or $(wildcard .venv/bin/python),python3)
 endif
 
-.PHONY: help bootstrap vm deploy backup drill patch check-monitoring test lint stop start destroy ssh evidence status
+.PHONY: help bootstrap vm deploy backup drill patch check-monitoring test-rules test lint stop start destroy ssh evidence status
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}'
@@ -47,9 +48,12 @@ patch: ## Patch the OS with pre/post checks; reboots only if needed (SECURITY=1 
 check-monitoring: ## Offline monitoring checks (Python and PyYAML only)
 	$(PYTHON) -B scripts/check_monitoring.py
 
-test: ## promtool check + unit tests for alert rules, then live assertions against the VM
-	docker run --rm -v "$(CURDIR)/monitoring/prometheus:/work:ro" -w /work --entrypoint promtool $(PROM_IMG) check rules alerts.yml
-	docker run --rm -v "$(CURDIR)/monitoring/prometheus:/work:ro" -w /work --entrypoint promtool $(PROM_IMG) test rules tests/alerts_test.yml
+test-rules: ## Run promtool on the config, rules and fixtures without contacting the VM
+	$(PROMTOOL) check config prometheus.yml
+	$(PROMTOOL) check rules alerts.yml
+	$(PROMTOOL) test rules tests/alerts_test.yml
+
+test: test-rules ## Check alerts, then run live assertions against the VM
 	$(ANSIBLE) playbooks/verify.yml
 
 lint: ## yamllint + ansible-lint (production profile)

@@ -14,7 +14,7 @@ INVENTORY = Path("ansible/inventory/group_vars/all.yml")
 METRICS = Path("ansible/roles/monitoring/templates/custom-metrics.toml.j2")
 
 
-class LabLoader(yaml.SafeLoader):
+class LabLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
     """Do not silently discard earlier keys in edited YAML."""
 
     def construct_mapping(self, node, deep=False):
